@@ -3,36 +3,144 @@
   <h1>AgentOS</h1>
   <strong>Agent 原生，以人为本。</strong><br>
   Agent-Native. Human-Centered.
-  <p><a href="#离线试一试">离线试一试</a> · <a href="PREVIEW-1.md">首版进度</a> · <a href="https://github.com/yzfly/agentos-support/issues/new?template=pilot.yml">报名试用</a> · <a href="CONTRIBUTING.md">参与开发</a></p>
+  <p><a href="#浏览器和网页">浏览器</a> · <a href="#手机上的任务">手机</a> · <a href="#日常桌面">桌面</a> · <a href="#离线试一试">离线试一试</a> · <a href="PREVIEW-1.md">首版进度</a> · <a href="https://github.com/yzfly/agentos-support/issues/new?template=pilot.yml">报名试用</a> · <a href="CONTRIBUTING.md">参与开发</a></p>
 </div>
 
 AgentOS 是一个以对话为桌面的实验性 Linux 系统。告诉它你想做什么，Agent 可以调用工具、写代码、处理文件。你可以随时打开原文、接手编辑，将结果留在自己的工作目录里。
 
 ![首次进入 AgentOS。对话在中间，文件、浏览器、文档、媒体和终端在左侧。](docs/images/first-full-1.png)
 
-**当前开放源码预览 0.16-H4.43p2。** 可以在 Linux 上离线运行下方示例。截图来自 x86_64 虚拟机内的开发候选，公开 ISO 和启动包仍在验收。仓库暂不具备从零重建整张镜像的全部输入。
+**当前开放源码预览 0.16-H4.43p2。** 可以在 Linux 上离线运行下方示例。公开 ISO 和启动包仍在验收。仓库暂不具备从零重建整张镜像的全部输入。
 
 ## 一句话开始，一份文件结束
 
-在对话框里输入「search the web for rust」。搜索工具直接返回 5 条摘要。你可以先判断哪些值得看，再选择要读的原文。
+下面的图可以点开看原图。先看 0.16-H4.43p2 在 1280 × 800 虚拟机里的实际操作。后面另列 Android 手机端、窄屏实验和早期桌面，方便区分不同环境。
 
-![对话里出现 Rust 搜索结果，并标明尚未读取原文](docs/images/pending.png)
+### 浏览器和网页
 
-这次测试选择了 Rust 官网和一篇中文教程。测试网络下直接读取受阻，我们在浏览器打开网页，确认后用页面快照比较。右侧的报告保留了原文行号。遇到没有证据支持的项目，它会显示「未找到」。
+输入「search the web for rust」，对话里直接出现 5 条摘要。展开列表，勾选 Rust 官网和一篇中文教程。
 
-![并排查看对话与 rust.md，核对引用和个人判断](docs/images/judgment.png)
+| 在对话里查看搜索结果 | 选择要核对的网页 |
+| :---: | :---: |
+| [![在对话里查看搜索结果](docs/images/pending.png)](docs/images/pending.png) | [![选择要核对的网页](docs/images/search-pick.png)](docs/images/search-pick.png) |
 
-如果断网，先前核对过的材料仍在，旧快照会标出更新时间和重试失败原因。这次在虚拟机里写下「needs verification」，保存为 `~/agent/rust.md`，关机后断网重启，读回的文件与原件逐字节一致。
+想看看网站本来的样子，直接在旁边打开。左侧保留对话，右侧可以阅读、滚动，也可以把当前页加入比较。
 
-<details>
-<summary>查看断网重试和首次安装界面</summary>
+| Rust 官网 · 英文首页 | 菜鸟教程 · 中文入门页 |
+| :---: | :---: |
+| [![Rust 官网 · 英文首页](docs/images/rust-web.png)](docs/images/rust-web.png) | [![菜鸟教程 · 中文入门页](docs/images/tutorial.png)](docs/images/tutorial.png) |
 
-![断网重试时保留已读材料与选择](docs/images/offline-retry-small.png)
+换一个问题，搜索 Python。左侧留着搜索结果，右侧可以从官网进入文档，或切换到另一条结果里的在线编辑器。下图仅展示浏览和阅读。
 
-安装助手提供试用桌面和安装到空白磁盘两条路径。图中是专门创建的虚拟磁盘。现阶段请勿将安装脚本指向日常使用的电脑或硬盘。
+| 第二次搜索 · Python | Python 官网与示例代码 |
+| :---: | :---: |
+| [![第二次搜索 · Python](docs/images/python-search.png)](docs/images/python-search.png) | [![Python 官网与示例代码](docs/images/python-official.png)](docs/images/python-official.png) |
 
-![在虚拟机中选择空白磁盘，或先试用桌面](docs/images/installer.png)
-</details>
+| Python 官方文档 | Online Python 编辑器 |
+| :---: | :---: |
+| [![Python 官方文档](docs/images/python-library.png)](docs/images/python-library.png) | [![Online Python 编辑器](docs/images/python-code.png)](docs/images/python-code.png) |
+
+这次我们关心两件事，去哪里找文档，页面如何解释内存安全。系统保留了网页地址和可复查的摘录。多行都匹配时，可以亲自选一句。
+
+| 核对本次读取的范围 | 选择要引用的原文 |
+| :---: | :---: |
+| [![核对本次读取的范围](docs/images/page-permission.png)](docs/images/page-permission.png) | [![选择要引用的原文](docs/images/quote.png)](docs/images/quote.png) |
+
+| 正文直读 · 核对两份来源 | 多行命中时查看上下文 |
+| :---: | :---: |
+| [![正文直读 · 核对两份来源](docs/images/read-both.png)](docs/images/read-both.png) | [![多行命中时查看上下文](docs/images/memory-open.png)](docs/images/memory-open.png) |
+
+在直接读取测试中，虚拟机使用隔离的加密 DNS，两个网站都返回了正文。断网重启后，仍能在「最近文件」里找到报告，打开后可以逐条核对原文和判断。
+
+[![断网重启后重新打开 rust.md，查看两条原文引用和自己的判断](docs/images/direct-report.png)](docs/images/direct-report.png)
+
+另一轮测试的网络把域名解析到了保留地址，系统停止连接。我们在内置浏览器中逐页确认后，使用快照继续比较。断网时，更新失败的网页会保留旧快照。下图是快照任务断网重开后的结果。
+
+| 更新失败时保留所选材料 | 重新打开含引用和判断的报告 |
+| :---: | :---: |
+| [![更新失败时保留所选材料](docs/images/offline-retry-small.png)](docs/images/offline-retry-small.png) | [![重新打开含引用和判断的报告](docs/images/judgment.png)](docs/images/judgment.png) |
+
+## 手机上的任务
+
+**Android 客户端 · Mobile 05、07、08**　手机上可以先整理需求，也可以完成整次比较。这里用两份虚构的公园公告演示，开放时间相同，日票分别标了 68 元和 78 元。
+
+| 从手机首页开始 | 填写要比较的问题 | 发现两份票价不同 |
+| :---: | :---: | :---: |
+| [![从手机首页开始](docs/images/mobile-home.png)](docs/images/mobile-home.png) | [![填写要比较的问题](docs/images/mobile-compare.png)](docs/images/mobile-compare.png) | [![发现两份票价不同](docs/images/mobile-prices.png)](docs/images/mobile-prices.png) |
+
+| 看清原文中的报价 | 对照两页网页摘录 | 整理票据照片 |
+| :---: | :---: | :---: |
+| [![看清原文中的报价](docs/images/mobile-source.png)](docs/images/mobile-source.png) | [![对照两页网页摘录](docs/images/mobile-pages.png)](docs/images/mobile-pages.png) | [![整理票据照片](docs/images/mobile-receipts.png)](docs/images/mobile-receipts.png) |
+
+也可以把草稿交给电脑。接收后先核对问题和网址，再决定是否读取。下图来自 Mobile 08 与 H4.21 的局域网交接测试。
+
+| 在电脑上核对手机草稿 | 把结论留在 Markdown 文档里 |
+| :---: | :---: |
+| [![在电脑上核对手机草稿](docs/images/handoff-desktop.png)](docs/images/handoff-desktop.png) | [![把结论留在 Markdown 文档里](docs/images/handoff-report.png)](docs/images/handoff-report.png) |
+
+**语音和键盘**　前两张来自 Android 客户端，第三张是 Linux 桌面在 390 像素宽度下的点墨输入界面。
+
+| 选择听写模型 | 核对口述草稿 | 通过屏幕键盘输入拼音 |
+| :---: | :---: | :---: |
+| [![选择听写模型](docs/images/mobile-speech.png)](docs/images/mobile-speech.png) | [![核对口述草稿](docs/images/mobile-draft.png)](docs/images/mobile-draft.png) | [![通过屏幕键盘输入拼音](docs/images/pinyin.png)](docs/images/pinyin.png) |
+
+**Linux 窄屏布局 · H4.30 至 H4.34 和浏览器开发版**　以下是 GTK 与 WebKit 的窗口测试。手机端应用和 Linux 窄屏界面分别验证，ARM 手机整机启动仍需单独测试。
+
+| 按住说话 | 为不同段落选择模型 | 核对识别结果 |
+| :---: | :---: | :---: |
+| [![按住说话](docs/images/dictation.png)](docs/images/dictation.png) | [![为不同段落选择模型](docs/images/segments.png)](docs/images/segments.png) | [![核对识别结果](docs/images/transcript.png)](docs/images/transcript.png) |
+
+| 查看 PDF | 核对票据金额 | 播放测试视频 |
+| :---: | :---: | :---: |
+| [![查看 PDF](docs/images/pdf.png)](docs/images/pdf.png) | [![核对票据金额](docs/images/receipt-check.png)](docs/images/receipt-check.png) | [![播放测试视频](docs/images/video.png)](docs/images/video.png) |
+
+窄屏下浏览器菜单会折叠，系统设置采用单列滚动布局。下面两张网页截图来自本地测试页，用来观察图片尚未载入时的交互。
+
+| 浅色浏览器菜单 | 深色浏览器菜单 | 竖屏网络设置 |
+| :---: | :---: | :---: |
+| [![浅色浏览器菜单](docs/images/waiting.png)](docs/images/waiting.png) | [![深色浏览器菜单](docs/images/dark.png)](docs/images/dark.png) | [![竖屏网络设置](docs/images/network.png)](docs/images/network.png) |
+
+## 日常桌面
+
+**换一种用法 · 0.15 开发版**　需要直接操作应用时，可以切换到窗口模式。系统和对话入口仍留在顶部。
+
+| 窗口模式与底部应用栏 | 按类别浏览应用商店 |
+| :---: | :---: |
+| [![窗口模式与底部应用栏](docs/images/window-mode.png)](docs/images/window-mode.png) | [![按类别浏览应用商店](docs/images/app-store.png)](docs/images/app-store.png) |
+
+**写文档和算费用 · 0.7 与 0.13**　左侧保留对话，右侧打开可以继续编辑的文件。
+
+| 起草会议记录 | 在费用表中核对合计 |
+| :---: | :---: |
+| [![起草会议记录](docs/images/minutes.png)](docs/images/minutes.png) | [![在费用表中核对合计](docs/images/spreadsheet.png)](docs/images/spreadsheet.png) |
+
+**系统设置 · 0.13、0.15 与 H4.34**　从状态栏检查电量和音量，打开网络设置，按需要下载本地模型。图中展示的是设置界面，VPN 节点和具体硬件支持仍在验证。
+
+| 电量、声音和快捷开关 | 查看网络诊断结果 |
+| :---: | :---: |
+| [![电量、声音和快捷开关](docs/images/quick-controls.png)](docs/images/quick-controls.png) | [![查看网络诊断结果](docs/images/connection.png)](docs/images/connection.png) |
+
+| 按需选择模型 | 听写和朗读偏好 |
+| :---: | :---: |
+| [![按需选择模型](docs/images/models.png)](docs/images/models.png) | [![听写和朗读偏好](docs/images/voice.png)](docs/images/voice.png) |
+
+| 用屏幕键盘创建用户 | 查找城市和时区 |
+| :---: | :---: |
+| [![用屏幕键盘创建用户](docs/images/keyboard.png)](docs/images/keyboard.png) | [![查找城市和时区](docs/images/timezone.png)](docs/images/timezone.png) |
+
+**浏览和整理 · 开发桌面**　左图用模拟站点复现慢加载，右图是本地文件查找示例。
+
+| 浏览器内的更多操作 | 在工作目录里查找文件 |
+| :---: | :---: |
+| [![浏览器内的更多操作](docs/images/reading-menu.png)](docs/images/reading-menu.png) | [![在工作目录里查找文件](docs/images/file-search.png)](docs/images/file-search.png) |
+
+### 第一次开机
+
+| 选择空白虚拟盘或试用桌面 | 创建第一个本地用户 |
+| :---: | :---: |
+| [![选择空白虚拟盘或试用桌面](docs/images/installer.png)](docs/images/installer.png) | [![创建第一个本地用户](docs/images/account.png)](docs/images/account.png) |
+
+上面两张来自 H4.43p2。当前只在隔离虚拟机中验证安装，请勿将安装脚本指向日常使用的电脑或硬盘。
 
 ## 离线试一试
 
@@ -52,7 +160,7 @@ python3 -IB examples/offline.py
 
 我们想知道，操作系统能为 Agent 做到哪一步。一个人说出目标后，Agent 能否识别设备能力，优先使用已有工具，遇到缺口时编写适合当前环境的程序？人在中途改变主意、换设备或失去网络时，能否看懂进度并接着做？
 
-Agent 也参与了这个系统自身的开发，从编写代码到启动虚拟机、检查界面和记录失败。我们把可复验的结果和未解决的问题一起写进[首版记录](PREVIEW-1.md)。[Omarchy](https://github.com/basecamp/omarchy) 等项目在 Linux 桌面设计和日常使用上已有许多值得学习的实践。AgentOS 还在早期，现阶段把精力放在一件事上，让人和 Agent 共同完成一项能留下成果的任务。
+Agent 也参与了这个系统自身的开发，从编写代码到启动虚拟机、检查界面和记录失败。我们把可复验的结果和未解决的问题一起写进[首版记录](PREVIEW-1.md)。[Omarchy](https://github.com/basecamp/omarchy) 等项目在 Linux 桌面设计和日常使用上已有许多值得学习的实践。AgentOS 还在早期，现阶段把精力放在人和 Agent 如何共同完成一项能留下成果的任务上。
 
 ## 从哪里读代码
 

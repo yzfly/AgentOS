@@ -24,15 +24,27 @@ python3 -IB tests/receipts.py
 - `mobile/`、`android/` 和 `overlay/` 是补充实验源码。构建 Android 工程还需要 SDK、外部依赖和生成的资源。未附应用签名材料。
 - LightSearch 仅获授权随 AgentOS 分发指定二进制版本，私有实现单独保管。此仓库不含该二进制、ClawVPN 私有核心、模型权重和字体文件。
 
-## 单独构建 Rust 组件
+## 从公开源码复验两个程序
 
-需要支持 Rust 2024 edition 的稳定工具链和 x86_64 Linux musl 目标。TokenCode 在首次构建时可能需要联网获取锁文件指定的依赖。下面是面向 Bash 的组件构建步骤，完整系统的独立重建仍在验证。
+在干净目录展开公开提交 `cba8eaa83b3e11f4ea27ca464c7e32649f2f068b`，使用 Rust 1.98.0、cargo-zigbuild 0.24.0、Zig、预缓存的依赖和 x86_64 Linux musl 目标。两个程序重新编译后的 SHA-256 均与 H4.43p2 盘内记录逐字节对应。下面的 Bash 命令在仓库根目录运行。首次准备环境需要联网，已经准备好工具链和依赖时可以省略前四条命令。
 
 ```bash
-rustup target add x86_64-unknown-linux-musl
-source scripts/distribution/remap-rust.sh
-cargo build --release --locked --target x86_64-unknown-linux-musl --manifest-path token-src/Cargo.toml --bin tokencode
+rustup toolchain install 1.98.0
+rustup target add --toolchain 1.98.0 x86_64-unknown-linux-musl
+cargo +1.98.0 install --locked --version 0.24.0 cargo-zigbuild
+cargo +1.98.0 fetch --locked --manifest-path token-src/Cargo.toml --target x86_64-unknown-linux-musl
+
+export RUSTUP_TOOLCHAIN=1.98.0 CARGO_PROFILE_RELEASE_STRIP=symbols
+export CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2
 bash input/build.sh x86_64
+(
+  source scripts/distribution/remap-rust.sh
+  cd token-src
+  cargo zigbuild --offline --release --locked --target x86_64-unknown-linux-musl --bin tokencode
+)
+sha256sum -c docs/rust.sha256
 ```
+
+本次复验使用本地已有工具链和依赖。工具链、依赖或工作路径的差异可能影响结果。出现不同的摘要请记录实际版本与构建日志，切勿直接改写预期值。这两项验证不能替代完整 Linux 系统、安装器和第三方包的重建。
 
 [提交一般问题](https://github.com/yzfly/agentos-support/issues/new?template=bug.yml) · [安全问题私报](SECURITY.md) · [首版进度](PREVIEW-1.md)
