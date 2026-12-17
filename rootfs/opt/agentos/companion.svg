@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>AgentOS 助手</title>
+  <defs>
+    <linearGradient id="shell" x1=".25" y1=".96" x2=".75" y2=".08">
+      <stop stop-color="#3346ee"/><stop offset=".42" stop-color="#315bed"/><stop offset=".76" stop-color="#498eff"/><stop offset="1" stop-color="#83d9ff"/>
+    </linearGradient>
+    <radialGradient id="lit" cx=".46" cy=".1" r=".78">
+      <stop stop-color="#f5ffff"/><stop offset=".24" stop-color="#b8fdff" stop-opacity=".72"/><stop offset=".72" stop-color="#77e9ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1=".2" y1="0" x2=".8" y2=".95">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#f5fbff"/><stop offset="1" stop-color="#c6e3ff"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1=".1" x2=".45" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#91c2ff"/>
+    </linearGradient>
+    <linearGradient id="dot" x1=".15" y1=".24" x2=".87" y2=".83">
+      <stop stop-color="#43e6d1"/><stop offset="1" stop-color="#00857f"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#shell)" d="M11 78 34 31C40 18 51 12 64 12S88 18 94 31L117 78C126 97 115 113 98 113H85L64 71 43 113H30C13 113 2 97 11 78Z"/>
+  <path fill="url(#lit)" d="M17 73 36 32C42 20 53 14 64 14S86 20 92 32L111 73 64 43Z"/>
+  <path fill="#182ac9" opacity=".36" d="M16 96C31 115 97 115 112 96L89 60 64 50 39 60Z"/>
+  <path fill="url(#body)" stroke="url(#edge)" stroke-width="2" d="M26 79C26 60 42 43 64 43S102 60 102 79C102 95 87 102 64 102S26 95 26 79Z"/>
+  <g fill="#122f73">
+    <rect x="46" y="65" width="8" height="17" rx="4"/>
+    <rect x="74" y="65" width="8" height="17" rx="4"/>
+  </g>
+  <circle cx="64" cy="110" r="11" fill="#fff"/>
+  <circle cx="64" cy="110" r="8.5" fill="url(#dot)"/>
+</svg>

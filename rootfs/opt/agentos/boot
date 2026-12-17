@@ -1,0 +1,87 @@
+#!/bin/sh
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+mountpoint -q /proc || mount -t proc proc /proc
+mountpoint -q /sys || mount -t sysfs sysfs /sys
+mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
+mount -o remount,rw /
+mkdir -p /dev/pts /dev/shm /run /tmp
+mountpoint -q /run || mount -t tmpfs -o mode=755 tmpfs /run
+mountpoint -q /dev/pts || mount -t devpts -o gid=5,mode=620 devpts /dev/pts
+mountpoint -q /dev/shm || mount -t tmpfs -o mode=1777 tmpfs /dev/shm
+mount -t tmpfs -o mode=1777 tmpfs /tmp
+hostname agentos
+# Keep the physical screen as the primary console. Forward only on a QEMU UART.
+if [ -c /dev/ttyS0 ] && grep -qx QEMU /sys/class/dmi/id/sys_vendor 2>/dev/null &&
+   grep -q '^0: uart:16550' /proc/tty/driver/serial 2>/dev/null; then
+    exec >/dev/ttyS0 2>&1
+fi
+
+echo "AgentOS | $(uname -sr) | $(python3 -V)"
+mkdir -p /run/dbus /run/agentos /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+dbus-uuidgen --ensure=/etc/machine-id
+dbus-daemon --system --fork
+udevd --daemon
+for mod in battery ac usbhid hid_generic hid_multitouch evdev virtio_gpu virtio_net virtio_input virtio_rng psmouse virtio_snd; do
+    modprobe "$mod" 2>/dev/null || :
+done
+udevadm trigger --action=add
+udevadm settle -t 5
+ip link set lo up
+if [ -e /sys/class/net/eth0 ]; then
+    ip link set eth0 up
+    udhcpc -q -n -i eth0 -t 2 -T 1 -S >/run/network.log 2>&1 &
+fi
+amixer -c 0 -q sset Master 80% unmute 2>/dev/null
+amixer -c 0 -q sset PCM 85% unmute 2>/dev/null
+echo "AgentOS | userspace ready"
+modprobe qemu_fw_cfg 2>/dev/null
+if [ -r /opt/agentos/voice-port ] && ! grep -qw agentos.install /proc/cmdline &&
+   { [ -f /etc/agentos/arm-virt ] || [ -c /dev/virtio-ports/org.agentos.chat ]; };then
+    udevadm settle -t 5
+    sh /opt/agentos/voice-port
+fi
+chat=/dev/virtio-ports/org.agentos.chat
+if [ -c "$chat" ] && ! grep -qw agentos.install /proc/cmdline;then
+    if chmod 600 "$chat" && chown 1000 "$chat";then
+        touch /run/agentos/host-chat
+        echo 'AgentOS | private host chat ready'
+    fi
+fi
+shared=/dev/virtio-ports/org.agentos.chat.shared
+if [ -c "$shared" ] && ! grep -qw agentos.install /proc/cmdline; then
+    if chown 0:0 "$shared" && chmod 600 "$shared";then
+        touch /run/agentos/chat-shared
+        echo 'AgentOS | shared host chat ready'
+    fi
+fi
+model=/sys/firmware/qemu_fw_cfg/by_name/opt/agentos/model/raw
+if [ -f "$model" ]; then
+    cat "$model" > /run/agentos/model
+    chmod 444 /run/agentos/model
+fi
+modprobe 9pnet_virtio 2>/dev/null
+if grep -qs AgentInbox /sys/bus/virtio/devices/*/mount_tag; then
+    mkdir -p /mnt/Inbox
+    mount -t 9p -o trans=virtio,version=9p2000.L,ro,nodev,nosuid,noexec AgentInbox /mnt/Inbox
+fi
+if ! grep -qw agentos.install /proc/cmdline && grep -qs AgentPhone /sys/bus/virtio/devices/*/mount_tag; then
+    inbox=/run/agentos/transfer
+    modprobe 9p 2>/dev/null || :
+    if mkdir -m 700 "$inbox" && mkdir "$inbox/source" &&
+       mount -t 9p -o trans=virtio,version=9p2000.L,ro,nodev,nosuid,noexec AgentPhone "$inbox/source"; then
+        /usr/bin/python3 -IB /opt/agentos/phone_inbox.py
+        umount "$inbox/source"
+    fi
+fi
+mkdir -p /var/lib/agentos/models /run/agentos/catalog
+chown daemon:daemon /var/lib/agentos/models /run/agentos/catalog
+chmod 755 /var/lib/agentos/models /run/agentos/catalog
+if ! grep -qw agentos.install /proc/cmdline; then
+    if [ -x /usr/lib/bluetooth/bluetoothd ]; then
+        modprobe bluetooth 2>/dev/null || :
+        /usr/lib/bluetooth/bluetoothd -n </dev/null >/run/bluetooth.log 2>&1 &
+    fi
+    /usr/bin/python3 -I -u /opt/agentos/shopd.py </dev/null >/run/store.log 2>&1 &
+    su daemon -s /bin/sh -c 'exec python3 -u /opt/agentos/catalog.py' </dev/null >/run/catalog.log 2>&1 &
+fi

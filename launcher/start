@@ -1,0 +1,75 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+host="$root/compute/agentos"
+help(){
+    cat <<'GUIDE'
+AgentOS Link   ·   Linux x86_64
+  ./agentos --personal                 准备并启动，允许首个账户使用本机模型
+  ./agentos --share                    机主可在登录页逐一授权其他账户
+  ./agentos --personal --backend cpu   仅用 CPU
+  ./agentos gpu-check                  查看显卡状态
+  ./agentos tune                       实测已准备的模型，比较 CPU、CUDA 和 Vulkan
+  ./agentos --personal --tune          准备并实测，用最快的后端启动本次桌面
+  ./agentos test --json                准备完成后自检
+首次准备会联网下载模型和所需组件，数据保存在当前用户的目录。
+详见 README.md。仅在自己的可信电脑上运行。
+GUIDE
+}
+fail(){ echo "AgentOS · $*" >&2;exit 1; }
+access=--personal
+case "${1-}" in
+    --help|-h) help;exit 0;;
+    tune) shift;exec python3 "$root/tune.py" "$@";;
+    check|gpu-check|prepare|test|run) exec python3 "$host" "$@";;
+    --personal|--share) access=$1;shift;;
+    '') help
+        [[ -t 0 ]] || exit 2
+        read -rp '允许第一个账户使用本机模型，并按需联网准备后启动？[y/N] ' choice
+        [[ $choice == y || $choice == Y ]] || exit 0;;
+    *) help;exit 2;;
+esac
+common=()
+profile=auto
+speech=()
+tune=no
+context=()
+explicit=no
+vm=()
+gui=yes
+while (( $# ));do
+    case "$1" in
+        --speech)
+            [[ "$access" == --personal && ${#speech[@]} == 0 ]] || fail '请仅在个人模式选择一次语音服务'
+            speech+=(--speech);shift
+            if [[ ${1-} != --* && $# -gt 0 ]];then speech+=("$1");shift;fi;;
+        --tune|--tune-context)
+            [[ "$tune" == no ]] || fail "请选择一种测速方式"
+            if [[ "$1" == --tune-context ]];then context=(--context);fi
+            tune=yes;shift;;
+        --chat-model) [[ $# -ge 2 ]] || fail '请指定 auto、0.6b、0.8b、2b、4b 或 qwen3-4b';profile=$2;shift 2;;
+        --backend|--model) if [[ $1 == --backend ]];then explicit=yes;fi; [[ $# -ge 2 ]] || fail "$1 需要参数";common+=("$1" "$2");shift 2;;
+        --headless|--single-cpu) if [[ $1 == --headless ]];then gui=no;fi;vm+=("$1");shift;;
+        --idle-minutes)
+            [[ $# -ge 2 && $2 =~ ^(0|1|5|15|30)$ ]] || fail '休眠时间可选择 0、1、5、15、30 分钟'
+            vm+=("$1" "$2");shift 2;;
+        *) fail "未知参数 $1";;
+    esac
+done
+[[ $tune != yes || $explicit != yes ]] || fail "请在 --tune 与 --backend 中选一种"
+command -v qemu-system-x86_64 >/dev/null || fail '需要安装 qemu-system-x86'
+command -v xz >/dev/null || fail '需要安装 xz-utils'
+if [[ $gui == yes ]];then
+    [[ -n "${DISPLAY-}${WAYLAND_DISPLAY-}" ]] || fail '请在 Linux 图形桌面运行'
+    qemu-system-x86_64 -display help |grep -w gtk >/dev/null || fail '需要安装 qemu-system-gui'
+fi
+cd "$root"
+sha256sum --quiet -c IMAGE.sha256 || fail '系统包不完整，请重新解压'
+cd - >/dev/null
+selected=$(python3 "$host" prepare --chat-model "$profile" --emit-model "${common[@]}" "${speech[@]}")
+case "$selected" in 0.6b|0.8b|2b|4b|qwen3-4b) common+=(--chat-model "$selected");; *) fail '无法确认已准备的模型';; esac
+if [[ $tune == yes ]];then
+    backend=$(python3 "$root/tune.py" --select "${context[@]}" "${common[@]}") || fail '未通过本机模型自检'
+    case "$backend" in cpu|cuda|vulkan) common+=(--backend "$backend");; *) fail '未知自检结果';; esac
+fi
+exec python3 "$host" run "$access" "${common[@]}" "${speech[@]}" "${vm[@]}"

@@ -1,0 +1,461 @@
+#!/usr/bin/python3
+"""AgentOS terminal, local agents and desktop tools."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+def desktop_reply(action):
+    if os.getenv('AGENTOS_HEADLESS')=='1':
+        raise ValueError('此操作需要图形会话。终端可用 agentos call、docs、run、chat 和 agent。')
+    path = Path(os.getenv('XDG_RUNTIME_DIR','/run/user/'+str(os.getuid()))) / 'agentos.sock'
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(4)
+        s.connect(str(path))
+        packet=json.dumps(action,ensure_ascii=False).encode()+b'\n'
+        if len(packet)>16384:raise ValueError('请求过长')
+        s.sendall(packet)
+        res=s.makefile('rb').readline(8192).decode().strip()
+        return res
+
+def send(action):
+    res=desktop_reply(action)
+    if action['op'] in ('app','control','instance','adapt','android','appTicket'):
+        print(res)
+        if action['op']!='appTicket' and not res.startswith('ticket '):raise ValueError('请求被拒绝')
+        return
+    if res != 'queued':
+        raise ValueError(res)
+    print(res)
+
+def team(tasks):
+    if not 1 <= len(tasks) <= 4:
+        raise ValueError('Provide one to four separate tasks')
+    work=Path.cwd()
+    base=work/'team'/str(time.time_ns())
+    def run(item):
+        i,prompt=item
+        directory=base/str(i)
+        directory.mkdir(parents=True)
+        with (directory/'answer.md').open('w') as out, (directory/'progress.log').open('w') as log:
+            task=subprocess.run(['tokencode','-p',prompt],cwd=directory,stdout=out,stderr=log)
+        print(i, 'exit', task.returncode, directory,flush=True)
+        return task.returncode
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return int(any(list(pool.map(run,enumerate(tasks,1)))))
+
+def workspace_dir():
+    target=Path.home()/'agent'
+    if target.is_symlink() or not target.is_dir():raise ValueError('请检查 ~/agent 工作目录')
+    return target.resolve()
+
+def direct_methods():
+    return ['status','device','time','agents','models','voice','files','find','read','expenses','expenseFormat','receiptPack','comparisons','comparison','hardware','handoffs','power','expenseDrafts']
+
+def query(req):
+    method=req['method']
+    if method not in direct_methods():raise ValueError('unknown_method')
+    allowed={'id','method'}
+    if method in ('files','read'):allowed.add('path')
+    if method=='hardware':allowed.add('plan')
+    if method=='find':allowed.update(('path','kind','period','query'))
+    if method=='receiptPack':allowed.add('path')
+    if method=='expenseFormat':allowed.add('template')
+    if method=='expenses':allowed.update(('path','paths','template','period','revision','changes'))
+    if method=='read':allowed.add('page')
+    if method=='comparison':allowed.add('task')
+    if set(req)-allowed:raise ValueError('invalid_parameters')
+    import workspace
+    workspace.ROOT=workspace_dir()
+    if method=='receiptPack':return workspace.dispatch('receiptPack',req)
+    if method=='expenseFormat':return workspace.dispatch('expenseFormat',req)
+    if method=='expenses':return workspace.dispatch('expenseReview',req)
+    if method=='find':
+        import media_library
+        return media_library.search(req)
+    if method=='expenseDrafts':
+        import expense_drafts
+        return {'count':len(expense_drafts.listing())}
+    if method=='power':
+        import power_tasks
+        return power_tasks.report()
+    if method=='status':
+        return dict(workspace.status(),workspace=str(workspace.ROOT),headless=os.getenv('AGENTOS_HEADLESS')=='1')
+    if method=='device':
+        import hwprofile
+        return hwprofile.snapshot()
+    if method=='time':
+        import localtime_config
+        return localtime_config.report()
+    if method=='agents':
+        import shutil
+        return {name:shutil.which(name) for name in ('tokencode','codex','pi','claude')}
+    if method=='voice':
+        import voice_cli
+        return voice_cli.status()
+    if method=='models':
+        import catalog,profiles
+        return {k:dict(title=p.title,size=p.download,installed=(catalog.STORE/p.key/'.ready').is_file()) for k,p in profiles.CHOICES.items()}
+    if method=='handoffs':
+        import handoff
+        return handoff.history()
+    if method=='hardware':
+        import hardware_cli
+        if 'plan' in req:return hardware_cli.agent_plan(req['plan'])
+        return hardware_cli.snapshot()
+    if method in ('comparisons','comparison'):
+        import compare_cli
+        return compare_cli.snapshot(req)
+    path=req.get('path','.')
+    page=req.get('page',1)
+    if type(path)!=str or not path or type(page)!=int or not 1<=page<=10000:raise ValueError('invalid_parameters')
+    return workspace.dispatch('ls' if method=='files' else 'read',dict(path=path,page=page))
+
+def calls(arg):
+    sys.path.insert(0,'/opt/agentos')
+    failed=False
+    def lines():
+        if arg!='-':
+            yield json.dumps({'method':arg}).encode() if arg in direct_methods() else arg.encode()
+            return
+        while raw:=sys.stdin.buffer.readline(65537):
+            if len(raw)>65536:
+                while not raw.endswith(b'\n') and raw:raw=sys.stdin.buffer.readline(65537)
+                yield b''
+            else:yield raw
+    for raw in lines():
+        key=None
+        try:
+            if not raw or len(raw)>65536:raise ValueError('request_too_large')
+            req=json.loads(raw)
+            if type(req)!=dict or type(req.get('method'))!=str or type(req.get('id')) not in (int,str,type(None)):
+                raise ValueError('invalid_request')
+            key=req.get('id')
+            out=dict(id=key,ok=True,result=query(req))
+        except Exception as e:
+            failed=True
+            message=str(e) if type(e) is ValueError else 'invalid_json' if isinstance(e,(json.JSONDecodeError,UnicodeError)) else 'operation_failed'
+            out=dict(id=key,ok=False,error=message[:250])
+        print(json.dumps(out,ensure_ascii=True,allow_nan=False,separators=(',',':')),flush=True)
+    return int(failed)
+
+def local_task(d):
+    import contextlib
+    sys.path.insert(0,'/opt/agentos')
+    import services,profiles,quickchat
+    model=d['model']
+    if model and model not in profiles.CHOICES:raise ValueError('请运行 agentos call models 查看型号')
+    if d['op']=='chat' and not sys.stdin.isatty():raise ValueError('非交互输入请使用 agentos run -')
+    directory=workspace_dir()
+    os.chdir(directory)
+    os.environ.update(PWD=str(directory),AGENTOS_WORKSPACE=str(directory))
+    runtime=Path(os.environ.get('XDG_RUNTIME_DIR','/run/user/'+str(os.getuid())))
+    os.environ['XDG_RUNTIME_DIR']=str(runtime)
+    service=None
+    try:
+        if not quickchat.endpoint(runtime).exists():
+            if not any(services.installed(p.key) for p in profiles.CHOICES.values()):
+                raise ValueError('No local model. Run agentos call models and agentos model install 0.8b. No cloud fallback.')
+            with contextlib.redirect_stdout(sys.stderr):
+                service=services.Session()
+                service.start_chat(wait=True,choice=model)
+        elif model:
+            raise ValueError('本地模型正在使用。请省略 --model 或先结束原会话。')
+        cmd=['/usr/local/bin/tokencode','--provider','openai-chat','--api-base','http://127.0.0.1:17418/v1','--model','qwen']
+        if d['op']=='run':
+            if d['json']:cmd.append('--json')
+            cmd+=['-p',d['prompt']]
+        if d['resume']:cmd.append('-c')
+        return subprocess.run(cmd,env=dict(os.environ,TOKENCODE_API_KEY='local')).returncode
+    finally:
+        if service:
+            with contextlib.redirect_stdout(sys.stderr):service.close()
+
+def model(d):
+    sys.path.insert(0,'/opt/agentos')
+    import profiles,catalog
+    key=d['name']
+    if key not in profiles.CHOICES:raise ValueError('请运行 agentos call models 查看型号')
+    profile=profiles.CHOICES[key]
+    if d['action']=='install' and not d['yes']:
+        if not sys.stdin.isatty():raise ValueError('下载需要确认，请检查型号、空间和来源后使用 --yes')
+        if input('Download shared '+profile.title+' ('+profile.download+') from '+catalog.ASSETS[profile.key][0][1].split('/')[2]+'? [yes/no] ')!='yes':return 1
+    status=catalog.rpc(**({'install':profile.key} if d['action']=='install' else {}))
+    print(json.dumps({'model':key,'status':status[profile.key]},ensure_ascii=False))
+    return int(status[profile.key].startswith('失败'))
+
+def main():
+    if sys.argv[1:2]==['search']:
+        sys.path.insert(0,'/opt/agentos')
+        import web_search
+        return web_search.main(sys.argv[2:],exchange=desktop_reply)
+    if sys.argv[1:2]==['compare']:
+        sys.path.insert(0,'/opt/agentos')
+        import compare_cli
+        compare_cli.workspace.ROOT=workspace_dir()
+        return compare_cli.main(sys.argv[2:])
+    cli=argparse.ArgumentParser(description=__doc__)
+    sub_hint='Compare sources in a headless session. Run agentos compare --help.'
+
+    sub=cli.add_subparsers(dest='op',required=True)
+    for action in ('open','files','install'):
+        sub.add_parser(action).add_argument('path',nargs='?' if action=='files' else None,default='.')
+    sub.add_parser('web').add_argument('url')
+    sub.add_parser('volume').add_argument('value',type=int,choices=range(101),metavar='0..100')
+    for action in ('settings','pause','resume','status'):
+        sub.add_parser(action)
+    docs=sub.add_parser('docs',help='Preview files in your agent workspace')
+    docs.add_argument('action',choices=['list','read'])
+    docs.add_argument('path',nargs='?',default='.')
+    docs.add_argument('--page',type=int,default=1)
+    sub.add_parser('skill',help='Read the built-in operating guide for agents')
+    runner=sub.add_parser('agent',help='Start a user-installed CLI inside ~/agent')
+    runners=('tokencode','codex','pi','claude')
+    runner.add_argument('name',choices=('list',*runners),nargs='?',default='list')
+    runner.add_argument('args',nargs=argparse.REMAINDER)
+    sub.add_parser('capabilities')
+    sub.add_parser('search',help='联网搜索 · agentos search --help')
+    sub.add_parser('compare',help=sub_hint)
+    sub.add_parser('receipt-ocr',help='检查或安装中英文票据识别组件').add_argument('action',choices=['status','install'],default='status',nargs='?')
+    pack=sub.add_parser('receipt-import',help='检查手机票据包，导入照片需本人确认')
+    pack.add_argument('path',help='工作目录下的 .agentos.zip 票据包，或 @phone 检查本次主机传入的包')
+    pack.add_argument('--save',action='store_true',help='导入工作目录，已有同版文件将复用')
+    fmt=sub.add_parser('expense-format',help='只读验证报销样例，启用和管理需本人在交互终端确认')
+    fmt.add_argument('template',help='~/agent 下的公司格式样例 CSV 或 XLSX')
+    fmt.add_argument('--action',choices=['preview','status','approve','disable','rollback','delete','export'],default='preview')
+    fmt.add_argument('--output',help='导出含公司列名及虚构数据的样例 CSV')
+    fmt.add_argument('--version',type=int,help='回退版本号')
+    ledger=sub.add_parser('expenses',help='核对明细表、图片或 PDF 票据，生成文件需本人在终端确认')
+    ledger.add_argument('path',nargs='*',help='~/agent 下的一份明细或多份图片和 PDF 票据')
+    drafts=ledger.add_mutually_exclusive_group()
+    drafts.add_argument('--drafts',action='store_true',help='列出本人保存的核对草稿')
+    drafts.add_argument('--resume',metavar='ID',help='核对原件后继续本人保存的草稿')
+    drafts.add_argument('--discard-draft',metavar='ID',dest='discard',help='移除本人保存的草稿，需单独确认')
+    ledger.add_argument('--period',default='',help='YYYY-MM、YYYY-Www、thisWeek 或 lastWeek')
+    ledger.add_argument('--template',default='',help='公司空白表头或已验证的格式样例路径')
+    ledger.add_argument('--output',help='新建 .xlsx 的相对路径')
+    sub.add_parser('time',help='Show local date and time').add_argument('--zones',action='store_true')
+    sub.add_parser('device',help='Read current display, input and device capabilities')
+    sub.add_parser('result').add_argument('ticket')
+    control=sub.add_parser('control',help='Control the desktop. See agentos capabilities for operation names and values.')
+    control.add_argument('name')
+    control.add_argument('value',nargs='?',default='')
+    sub.add_parser('team').add_argument('tasks',nargs='+')
+    sub.add_parser('remember').add_argument('note')
+    sub.add_parser('recall').add_argument('query',nargs='?',default='')
+    android=sub.add_parser('android',help='Request a reviewed action on the dedicated Android runtime')
+    android.add_argument('action',choices=['kernel','list','show','status','enable','disable','install','update','open','resume','append','read','stop','remove'])
+    android.add_argument('key',nargs='?',default='',help='Use the exact key returned by list, including @2 for an authorized second instance')
+    android.add_argument('text',nargs='?',default='')
+    adaptcmd=sub.add_parser('adapt',help='Review a personal numerical tool on the desktop').add_subparsers(dest='action',required=True)
+    adaptcmd.add_parser('list')
+    adaptcmd.add_parser('sensor').add_argument('device')
+    table=adaptcmd.add_parser('table')
+    table.add_argument('file')
+    table.add_argument('column')
+    table.add_argument('--fields',nargs='+')
+    table.add_argument('--places',type=int,choices=range(7))
+    table.add_argument('--expression',help='Propose a formula in x, y, z, in input column order')
+    named=sub.add_parser('instances',help='List named sessions or control a user-authorized app instance')
+    named.add_argument('action',choices=['list','open','stop'],nargs='?',default='list')
+    named.add_argument('key',nargs='?',default='')
+    named.add_argument('name',nargs='?',default='')
+    app=sub.add_parser('apps')
+    app.add_argument('action',choices=['list','search','show','open','install','update','remove','result'],nargs='?',default='list')
+    app.add_argument('key',nargs='?',default='')
+    app.add_argument('--query',default='')
+    app.add_argument('--file',dest='document',default='')
+    call=sub.add_parser('call',help='Query local data. METHOD, JSON or newline-delimited JSON on stdin')
+    call.add_argument('request',nargs='?',default='-',help=', '.join(direct_methods()))
+    for key in ('run','chat'):
+        q=sub.add_parser(key,help='Run a local TokenCode task' if key=='run' else 'Interactive local TokenCode')
+        q.add_argument('--model')
+        q.add_argument('-c','--continue',action='store_true',dest='resume')
+        if key=='run':
+            q.add_argument('prompt',help='Task, or - for stdin')
+            q.add_argument('--json',action='store_true',help='Stream JSON events and result')
+    models=sub.add_parser('model',help='Download or check a local model')
+    models.add_argument('action',choices=('install','status'))
+    models.add_argument('name')
+    models.add_argument('--yes',action='store_true')
+    voice=sub.add_parser('voice',help='离线语音转写、合成和共享模型管理')
+    if sys.argv[1:2]==['voice']:
+        sys.path.insert(0,'/opt/agentos')
+        import voice_cli
+        voice_cli.configure(voice)
+    hardware=sub.add_parser('hardware',help='查看设备，在纯终端预览和调整音量、背光、网络和蓝牙')
+    if sys.argv[1:2]==['hardware']:
+        sys.path.insert(0,'/opt/agentos')
+        import hardware_cli
+        hardware_cli.configure(hardware)
+    photos=sub.add_parser('photos',help='在工作目录预览、整理和恢复本地照片')
+    if sys.argv[1:2]==['photos']:
+        sys.path.insert(0,'/opt/agentos')
+        import photo_cli
+        photo_cli.configure(photos)
+    transfer=sub.add_parser('handoff',help='通过隔离的 Pi 和本机模型接续任务')
+    if sys.argv[1:2]==['handoff']:
+        sys.path.insert(0,'/opt/agentos')
+        import handoff
+        handoff.configure(transfer)
+    d=vars(cli.parse_args())
+    if d['op']=='photos':return photo_cli.run(d,workspace_dir())
+    if d['op']=='handoff':
+        import workspace
+        workspace.ROOT=workspace_dir()
+        return handoff.run(d)
+    if d['op']=='hardware':return hardware_cli.run(d)
+    if d['op']=='voice':return voice_cli.run(d,workspace_dir())
+    if d['op']=='call':return calls(d['request'])
+    if d['op']=='receipt-ocr':
+        sys.path.insert(0,'/opt/agentos')
+        import receipt_scan
+        state=receipt_scan.tools('receiptTools')
+        if d['action']=='status' or state['ready']:
+            print(json.dumps(state));return
+        if not state['owner']:raise ValueError('需要首位用户确认安装')
+        if not sys.stdin.isatty() or not sys.stderr.isatty():raise ValueError('请在交互终端确认安装')
+        print('从 Alpine 安装中英文 OCR，约占 72 MiB，所有账户共享。输入 INSTALL 确认 > ',end='',flush=True,file=sys.stderr)
+        if sys.stdin.readline().strip()!='INSTALL':return 1
+        progress=receipt_scan.tools('receiptInstall')
+        while progress['state']=='busy':
+            time.sleep(1)
+            progress=receipt_scan.tools('receiptProgress')
+        print(progress['message'])
+        return int(progress['state']!='done' or not receipt_scan.available())
+    if d['op']=='receipt-import':
+        sys.path.insert(0,'/opt/agentos')
+        import receipt_pack,workspace
+        workspace.ROOT=workspace_dir()
+        return receipt_pack.terminal(d)
+    if d['op']=='expense-format':
+        sys.path.insert(0,'/opt/agentos')
+        import expense_format,workspace
+        workspace.ROOT=workspace_dir()
+        return expense_format.terminal(d)
+    if d['op']=='expenses':
+        sys.path.insert(0,'/opt/agentos')
+        import reimburse,workspace
+        workspace.ROOT=workspace_dir()
+        return reimburse.terminal(d)
+    if d['op']=='model':return model(d)
+    if d['op'] in ('chat','run'):
+        try:return local_task(d)
+        except (ValueError,OSError,RuntimeError) as e:
+            if not d.get('json'):raise ValueError(str(e))
+            print(json.dumps(dict(type='error',error=str(e))))
+            return 1
+    if d['op']=='capabilities' and os.getenv('AGENTOS_HEADLESS')=='1':
+        print(json.dumps(dict(version=1,mode='headless',commands=['call','search','compare','expenses','expense-format','receipt-import','receipt-ocr','status','device','time','docs','skill','agent','chat','run','model','voice','hardware','handoff','photos','remember','recall','team','capabilities'],methods=direct_methods())))
+        return
+    op=d['op']
+    if op=='skill':
+        print(Path('/etc/agentos/skel/.freehand/skills/agentos/SKILL.md').read_text(),end='')
+        return
+    if op=='agent':
+        import shutil
+        paths={name:shutil.which(name) for name in runners}
+        if d['name']=='list':
+            print(json.dumps(paths,ensure_ascii=False))
+            return
+        path=paths[d['name']]
+        if not path:raise ValueError('未安装 '+d['name']+'，请先将对应命令安装到 ~/.local/bin 或 PATH')
+        command=os.path.abspath(path)
+        target=Path.home()/'agent'
+        if target.is_symlink():raise ValueError('请检查工作目录')
+        os.chdir(target)
+        os.environ.update(PWD=str(target),AGENTOS_WORKSPACE=str(target))
+        if d['name']!='tokencode':
+            print('提示 · 直接启动的第三方 Agent 未纳入 AgentOS 授权管理，将以当前 Linux 账户权限运行。',file=sys.stderr,flush=True)
+        os.execv(command,[command,*d['args']])
+    if op=='docs':
+        sys.path.insert(0,'/opt/agentos')
+        import workspace
+        workspace.ROOT=(Path.home()/'agent').resolve(strict=True)
+        result=workspace.dispatch('ls' if d['action']=='list' else 'read',d)
+        print(json.dumps(result,ensure_ascii=False))
+        return
+    if op=='result':return send(dict(op='appTicket',ticket=d['ticket']))
+    if op in ('capabilities','control'):
+        sys.path.insert(0,'/opt/agentos')
+        import controls
+        if op=='capabilities':
+            print(json.dumps(dict(version=1,commands=sorted(sub.choices),searchTool=dict(argv=['agentos','search','--chat','--','QUERY'],requiresUser=False,snippetsOnly=True),control=controls.capabilities(),android=['kernel','list','show','status','enable','disable','install KEY','open KEY','resume KEY','append KEY TEXT','read KEY PATH','update KEY','stop KEY','remove KEY'],adapt=['list','sensor DEVICE','table FILE COLUMN [--fields X Y Z] [--expression CODE] [--places N]'],instances=['list','open APP NAME','stop APP NAME']),ensure_ascii=False))
+            return
+        return send(controls.validate(d['name'],d['value']))
+    if op=='android':
+        sys.path.insert(0,'/opt/agentos')
+        import android_control
+        if d['action']=='kernel':
+            if d['key'] or d['text']:cli.error("kernel 无需其他参数")
+            print(json.dumps(android_control.kernel_info()))
+            return
+        return send(android_control.command(d['action'],d['key'],d['text']))
+    if op=='adapt':
+        sys.path.insert(0,'/opt/agentos')
+        import adapt
+        return send(dict(op='adapt',**adapt.validate({k:v for k,v in d.items() if v is not None})))
+    if op=='instances':
+        sys.path.insert(0,'/opt/agentos')
+        import instances
+        return send(instances.command(d['action'],d['key'],d['name']))
+    if op=='apps':
+        sys.path.insert(0,'/opt/agentos')
+        import apps
+        key=d['key'];action=d['action']
+        if action in ('list','search'):
+            for a in apps.listing()['items']:
+                if action=='search' and key.casefold() not in ' '.join([a['id'],a['name'],*a['aliases'],a['summary'],a['category']]).casefold():continue
+                print(json.dumps({k:a[k] for k in ('id','name','kind','summary','installed','version')},ensure_ascii=False))
+            return
+        if action=='result':return send(dict(op='appTicket',ticket=key))
+        if action!='show':
+            a=apps.item(key)
+            if d['query']:apps.target(key,d['query'])
+            if d['document'] and not a.get('files'):raise ValueError('该应用不能打开本机文件')
+        data=dict(op='app',key=key,action=action,query=key if action=='show' else d['query'])
+        if d['document']:data['path']=str(Path(d['document']).resolve(strict=True))
+        return send(data)
+    if op=='team':
+        return team(d['tasks'])
+    if op=='time':
+        sys.path.insert(0,'/opt/agentos')
+        import localtime_config as local
+        print(json.dumps(local.choices() if d['zones'] else local.report(),ensure_ascii=False))
+        return
+    if op=='device':
+        sys.path.insert(0,'/opt/agentos')
+        import hwprofile as device
+        print(json.dumps(device.snapshot()))
+        return
+    if op=='status':
+        sys.path.insert(0,'/opt/agentos')
+        import workspace
+        print(json.dumps(workspace.status()))
+        return
+    if op in ('remember','recall'):
+        notes=Path.home()/'.freehand'/'notes.jsonl'
+        notes.parent.mkdir(exist_ok=True,mode=0o700)
+        if op=='remember':
+            with notes.open('a') as f:
+                f.write(json.dumps({'time':int(time.time()),'note':d['note']},ensure_ascii=False)+'\n')
+        elif notes.exists():
+            for line in notes.read_text().splitlines():
+                if d['query'].casefold() in line.casefold(): print(line)
+        return
+    if 'path' in d:
+        p=Path(d['path']).resolve(strict=True)
+        if (op=='files') != p.is_dir():
+            raise ValueError('Check file type')
+        d['path']=str(p)
+    send(d)
+
+try:
+    sys.exit(main())
+except (ValueError,OSError) as e:
+    sys.exit(str(e))

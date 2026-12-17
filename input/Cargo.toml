@@ -1,0 +1,19 @@
+[package]
+name = "dianmo-linux"
+edition = "2024"
+version = "0.3.0"
+license = "GPL-3.0-or-later"
+
+[workspace]
+members = ["vendor/crates/dianmo-core"]
+[workspace.package]
+edition = "2024"
+version = "0.2.10"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+dianmo-core = { path = "vendor/crates/dianmo-core" }
+
+[profile.release]
+strip = true
+opt-level = "s"

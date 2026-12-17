@@ -1,0 +1,30 @@
+#!/bin/sh
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=C.UTF-8
+umask 077
+# Keep the physical screen as the primary console. Forward only on a QEMU UART.
+if [ -c /dev/ttyS0 ] && grep -qx QEMU /sys/class/dmi/id/sys_vendor 2>/dev/null &&
+   grep -q '^0: uart:16550' /proc/tty/driver/serial 2>/dev/null; then
+    exec >/dev/ttyS0 2>&1
+fi
+
+python3 -I /opt/agentos/shell_setup.py || echo "AgentOS | shell setup failed, keeping available shell"
+terminal=
+case " $(cat /proc/cmdline) " in
+    *" agentos.console=tty1 "*) terminal=tty1;;
+    *" agentos.console=serial "*) terminal=ttyS0;;
+esac
+cfg=/sys/firmware/qemu_fw_cfg/by_name/opt/agentos/console/raw
+if [ -f "$cfg" ] && [ "$(tr -d '\000' <"$cfg")" = serial ];then terminal=ttyS0;fi
+if [ -n "$terminal" ] && ! grep -qw agentos.install /proc/cmdline;then
+    python3 -I -u /opt/agentos/login.py --console "$terminal"
+else
+    python3 -u /opt/agentos/login.py </dev/null
+fi
+rc=$?
+echo "AgentOS | session ended ($rc)"
+sync
+case "$rc" in
+  42) poweroff ;;
+  43) reboot ;;
+  *) sleep 1 ;;
+esac

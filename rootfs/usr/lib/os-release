@@ -1,0 +1,6 @@
+NAME="AgentOS"
+PRETTY_NAME="AgentOS 0.16 H4.43p2"
+ID=agentos
+ID_LIKE=alpine
+VERSION_ID=0.16
+VARIANT_ID=hardware

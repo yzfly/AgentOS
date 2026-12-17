@@ -1,0 +1,131 @@
+#!/bin/bash
+# One private disk for ISO setup, normal startup and accelerated sessions.
+set -euo pipefail
+umask 077
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+origin=$PWD
+cd "$root"
+bad(){ echo "AgentOS · $*" >&2;exit 1; }
+name=AgentOS-0.16-H4.43p2-x86_64.iso
+base=${XDG_DATA_HOME:-$HOME/.local/share}/AgentOS/host-0.14
+disk=$base/installed-0.16-H4.43p2.qcow2
+unset AGENTOS_IMAGE AGENTOS_PORT AGENTOS_SHARE AGENTOS_MODEL
+receipt_user=
+receive_user=
+case ${1-} in
+    -h|--help)
+        cat <<'HELP'
+AgentOS 0.16-H4.43p2 · Linux x86_64 · 硬件预览版
+  ./agentos                     从个人盘引导，默认使用硬件内核
+  ./agentos --gui                打开图形启动器，安装、启动或从手机接续
+  ./agentos --headless           纯终端登录，不启动图形桌面
+  ./agentos --install --headless  在终端安装到新建的 16 GiB 虚拟盘
+  ./agentos --try               从 ISO 试用，不连接个人盘
+  ./agentos --install           安装到独立的 16 GiB 虚拟盘
+  ./agentos --upgrade           由已关机的 H4.43p1 标准个人盘创建 H4.43p2 副本，保留原盘。新盘不含 ClawVPN 核心
+  ./agentos --receive USER [IPv4] [--headless]  向指定账户扫码直传一份草稿或票据包
+  ./agentos --compare USER FILE [--headless]  本次启动传入手机比较草稿
+  ./agentos --receipts USER FILE [--headless]  单独传入手机票据包，限已创建的指定账户
+  ./agentos --desktop           进入已安装的桌面，不准备宿主模型
+  ./agentos --personal          进入桌面并让首个账户使用本机模型
+  ./agentos --personal --speech   准备 Whisper 与 Qwen3 朗读，显卡可用时另备 Small
+  ./agentos --personal --speech all   另备 Qwen3 ASR，可在语音设置切换
+  ./agentos --share             由机主在登录界面逐账户授权
+  ./agentos --personal --tune   测速并选用本次最快的推理后端
+  ./agentos --personal --tune-context   用长提示首段文字到达最快的后端启动
+  ./agentos tune --context       比较各后端长提示首段文字耗时
+  ./agentos --personal --chat-model 4b   使用 Qwen3.5 4B，首次约 2.55 GiB
+  ./agentos --personal --chat-model 2b   使用 Qwen3.5 2B，首次约 1.19 GiB
+  ./agentos --personal --chat-model 0.8b   使用 Qwen3.5 0.8B，首次约 508 MiB
+  ./agentos --personal --chat-model 0.6b   使用轻量模型，首次约 610 MiB
+  ./agentos prepare --chat-model 4b       提前准备大模型
+  ./agentos gpu-check           查看计算设备
+  ./agentos tune --json         获取已准备的计算后端的速度
+首次先放好 ISO，执行 ./agentos --install。关机后执行 ./agentos 进入个人盘。
+新装不会迁移旧盘。模型与加速组件按需下载，可复用同一用户已有的缓存。
+HELP
+        exit 0;;
+    --gui)
+        [[ $# == 1 ]] || bad '请单独执行 --gui。'
+        sha256sum --quiet -c SHA256SUMS || bad '启动包校验失败，请重新解压。'
+        command -v python3 >/dev/null || bad '请安装 Python 3。'
+        python3 -IB -c 'import gi;gi.require_version("Gtk","3.0");from gi.repository import Gtk' 2>/dev/null || bad '图形启动器需要 Python 3、PyGObject 和 GTK 3。'
+        exec python3 -IB portal.py;;
+    --upgrade) [[ $# == 1 ]] || bad "请单独执行 --upgrade。"; sha256sum -c --quiet SHA256SUMS || bad "校验失败。";(cd compute && sha256sum --quiet -c SHA256SUMS) || bad "运行组件校验失败。";exec python3 -IB upgrade.py;;
+    gpu-check|prepare|check|test|tune) exec bash start "$@";;
+    --receive)
+        [[ $# -ge 2 && $2 =~ ^[a-z][a-z0-9_-]{0,23}$ ]] || bad '请指定已经创建的接收账户。'
+        receive_user=$2
+        receive_ip=
+        receive_mode=desktop
+        shift 2
+        if [[ $# -gt 0 && $1 != --headless ]];then receive_ip=$1;shift;fi
+        [[ $# == 0 || ( $# == 1 && $1 == --headless ) ]] || bad '用法 ./agentos --receive USER [IPv4] [--headless]'
+        if [[ $# == 1 ]];then receive_mode=--headless;fi
+        set -- --desktop "$@";;
+    --receipts|--compare)
+        transfer_kind=$1
+        [[ $# == 3 || ( $# == 4 && $4 == --headless ) ]] || bad '用法 ./agentos --compare 或 --receipts USER FILE [--headless]'
+        [[ "$2" =~ ^[a-z][a-z0-9_-]{0,23}$ && -n "$3" ]] || bad '请检查用户名和手机文件路径。'
+        receipt_user=$2
+        receipt_file=$3
+        if [[ "$receipt_file" != /* ]];then receipt_file=$origin/$receipt_file;fi
+        if [[ $# == 4 ]];then set -- --desktop --headless;else set -- --desktop;fi;;
+    --headless) [[ $# == 1 ]] || bad '请单独执行 --headless。'; set -- --desktop --headless;;
+    '') set -- --desktop;;
+    --try|--install|--desktop|--personal|--share) ;;
+    *) bad '请运行 ./agentos --help 查看使用方法。';;
+esac
+[[ $base == /* && $base != *,* ]] || bad '数据目录需要使用不含逗号的绝对路径。'
+command -v qemu-system-x86_64 >/dev/null || bad '需要安装 QEMU。'
+if [[ ${2:-} == --headless && $1 != --desktop && $1 != --install ]];then bad '终端模式请用 --headless 或 --install --headless。';fi
+if [[ ${2:-} != --no-window && ${2:-} != --headless && " $* " != *' --headless '* ]];then
+    [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] || bad '请在 Linux 图形桌面运行。'
+fi
+if [[ $1 == --install ]];then
+    [[ ! -e $disk && ! -L $disk ]] || bad '已存在 0.16-H4.43p2 个人盘，直接启动桌面即可。'
+fi
+if [[ $1 == --try || $1 == --install ]];then
+    media=${AGENTOS_ISO:-$root/$name}
+    if [[ -z ${AGENTOS_ISO:-} && ! -f $media ]];then media="$root/../$name";fi
+    [[ -f $media && $media != *,* ]] || bad "请把 $name 放在启动器旁边。"
+    echo 'AgentOS | stage verify' >&2
+    hash=$(sha256sum <"$media" |cut -d' ' -f1)
+    [[ $hash == aed1fdf0e9f41b81d863200a2cb00c27a94ec8fc4ff35406e0d357e6e90097dd ]] || bad '安装镜像校验失败，请核对 0.16-H4.43p2 版本。'
+    export AGENTOS_ISO="$media"
+fi
+sha256sum --quiet -c SHA256SUMS || bad '启动包校验失败，请重新解压。'
+(cd compute;sha256sum --quiet -c SHA256SUMS) || bad '运行组件校验失败，请重新解压。'
+if [[ $1 != --try ]];then
+    if [[ $1 == --install ]];then
+        command -v qemu-img >/dev/null || bad '请安装 qemu-utils。'
+        mkdir -p -- "$base"
+    elif [[ ! -f $disk ]];then bad '尚未安装 0.16-H4.43p2，请先运行 ./agentos --install。';fi
+    [[ -d "$base" && ! -L "$base" && -O "$base" && $(stat -c %a "$base") == 700 ]] || bad '请先用本人账户安装，数据目录需要仅本人可用。'
+    [[ ! -L $disk ]] || bad '虚拟磁盘不能是符号链接。'
+    if [[ -e $disk ]];then
+        [[ -f $disk && -O $disk && -w $disk && -s $disk ]] || bad '虚拟盘不可用，请检查文件和权限。'
+    elif [[ $1 != --install ]];then bad '个人盘不可用。'
+    fi
+    export AGENTOS_IMAGE="$disk"
+fi
+if [[ -n $receive_user ]];then
+    exec python3 -IB receive.py "$receive_user" "$receive_ip" "$receive_mode"
+fi
+if [[ -n $receipt_user ]];then
+    exec python3 -IB handoff.py "$receipt_user" "$receipt_file" "${2-desktop}" "$transfer_kind"
+fi
+case $1 in
+    --personal|--share) exec bash start "$@";;
+    --desktop) shift;;
+esac
+if [[ ${1-} == --install && ${2-} == --headless && $# == 2 ]];then
+    exec python3 -IB console-install.py
+fi
+if [[ ${1-} == --headless && $# == 1 ]];then exec bash compute/run.sh --console;fi
+# The setup and desktop paths accept no user-supplied extra QEMU devices.
+args=()
+if [[ ${1-} == --install || ${1-} == --try ]];then args+=("$1");shift;fi
+if [[ ${1-} == --no-window ]];then args+=(--headless);shift;fi
+[[ $# == 0 ]] || bad '请核对启动参数。'
+exec bash compute/run.sh "${args[@]}"

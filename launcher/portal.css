@@ -1,0 +1,24 @@
+.portal,.portal viewport {background:#f7f9fe;color:#17223c;}
+.portal label, .portal button, .portal entry {font: 14px "Inter Variable","MiSans VF","Noto Sans SC",sans-serif;color:#192846;}
+.portal .brand {font-size:21px;font-weight:700;letter-spacing:-.6px;}
+.portal .heading {font-size:27px;font-weight:700;margin-top:8px;}
+.portal .badge {background:#e9efff;color:#3458b1;border-radius:13px;padding:4px 12px;font-size:12px;font-weight:600;}
+.portal .strong {font-size:16px;font-weight:600;}
+.portal .note {color:#50627f;}
+.portal .caption,.portal .path {font-size:13px;color:#526789;}
+.portal .message {color:#234da9;}
+.portal .card {background:white;border:1px solid #e0e7f4;border-radius:18px;padding:17px;}
+.portal button,.portal entry {min-height:45px;padding:0 14px;border-radius:13px;background:white;border:1px solid #dfe5f1;box-shadow:none;text-shadow:none;outline-offset:-4px;}
+.portal button label {font-size:15px;font-weight:600;color:#22499e;}
+.portal button:hover {background:#ecf2ff;}
+.portal button:active {background:#e0e9ff;}
+.portal .primary {background:#2b5cf0;border-color:#2b5cf0;}
+.portal .primary:hover {background:#1e50da;}
+.portal .primary:active {background:#1541c9;}
+.portal .primary label {color:white;}
+.portal .link {background:transparent;border:0;min-height:39px;}
+.portal .link label {font-size:14px;color:#2754c3;}
+.portal button:disabled {opacity:.45;}
+.portal button:focus,.portal entry:focus {border-color:#194dee;outline:2px solid #7599ff;}
+.portal .primary:focus {outline-color:white;}
+.portal spinner {color:#2452de;}

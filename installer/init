@@ -1,0 +1,36 @@
+#!/bin/busybox sh
+set -e
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+echo 'AgentOS | starting installation media'
+for module in /modules/*.ko; do insmod "$module" || true; done
+for attempt in $(seq 1 40); do
+    for drive in /dev/sr* /dev/sd? /dev/vd? /dev/nvme*n1; do
+        [ -b "$drive" ] || continue
+        if mount -t iso9660 -o ro "$drive" /cd 2>/dev/null; then
+            [ -f /cd/agentos.sfs ] && break 2
+            umount /cd
+        fi
+    done
+    sleep 1
+done
+test -s /cd/agentos.sfs || { echo "AgentOS installation media not found"; sleep 45; reboot -f; }
+losetup -r /dev/loop0 /cd/agentos.sfs
+mount -t squashfs -o ro /dev/loop0 /media
+losetup -r -o 1048576 /dev/loop1 /media/system.raw
+mount -t ext4 -o ro,noload /dev/loop1 /base
+mount -t tmpfs -o size=640M tmpfs /rw
+mkdir /rw/upper /rw/work
+mount -t overlay overlay -o lowerdir=/base,upperdir=/rw/upper,workdir=/rw/work /newroot
+mkdir -p /newroot/installer
+cp /install.py /newroot/opt/agentos/install.py
+cp /storage.py /newroot/opt/agentos/install_storage.py
+cp -a /tools /newroot/installer-tools
+echo "$drive" >/newroot/installer-device
+mount --move /media /newroot/installer
+for dir in dev sys proc; do mount --move /$dir /newroot/$dir; done
+echo 'AgentOS | installer root ready'
+exec switch_root /newroot /sbin/init

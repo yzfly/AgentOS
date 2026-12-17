@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Run a verified AgentOS 0.16-H4.43p2 guest with an opt-in local Linux inference service."""
+import argparse,hashlib,json,os,platform,shutil,signal,subprocess,sys,threading,time
+from types import SimpleNamespace
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parent
+RUN_SHA='110f2e104146d3271158de757e90062f402e51ee78a56db11fa36678bee10624'
+RUN_NAME='run.sh'
+
+def digest(file):
+    total=hashlib.sha256()
+    with file.open('rb') as stream:
+        while part:=stream.read(1024*1024):total.update(part)
+    return total.hexdigest()
+
+def verified():
+    lines=(ROOT/'SHA256SUMS').read_text().splitlines()
+    for entry in lines:
+        checksum,name=entry.split('  ',1)
+        path=ROOT/name
+        if path.is_symlink() or not path.is_file() or digest(path)!=checksum:
+            raise ValueError('启动组件校验失败 '+name)
+    if sys.version_info<(3,10) or (platform.system(),platform.machine())!=('Linux','x86_64'):
+        raise ValueError('需要 Linux x86_64 和 Python 3.10 或更高版本')
+
+def status(data):
+    if data.get('sleeping'):
+        print('本机模型已休眠，收到下一条请求时自动唤醒。',flush=True)
+        return
+    if data.get('waking'):
+        print('正在唤醒本机模型…',flush=True)
+        return
+    backend=data['backend']
+    if data['layers']:
+        n,total=data['layers']
+        print('新连接使用',backend+(' 原生' if data.get('native') else ''),data['device'],f'{n}/{total} 层',flush=True)
+    else:print('新连接使用 CPU',data.get('reason',''),flush=True)
+
+def download(gpu, api, tell):
+    task = gpu.Downloads(threading.Event())
+    tell(f'准备 {api.upper()} 加速组件…')
+    task.start(api)
+    last = None
+    while task.lock.locked():
+        value = task.progress.get(api)
+        if value and value != last:
+            tell(value)
+            last = value
+        time.sleep(1)
+    if not gpu.backend(api):
+        raise ValueError(task.progress.get(api, '请重试下载'))
+
+
+def prepare(gpu, mode, tell):
+    if mode == 'cpu':
+        return
+    if mode != 'auto':
+        if not gpu.backend(mode):
+            download(gpu, mode, tell)
+        return
+
+    interfaces = gpu.candidates()
+    # Test installed components first so cached, offline starts stay offline.
+    cached = [api for api in interfaces if gpu.backend(api)]
+    for api in cached + [api for api in interfaces if api not in cached]:
+        if api not in cached:
+            try:
+                download(gpu, api, tell)
+            except (ValueError, OSError) as exc:
+                tell(f'{api.upper()} 组件未能就绪 · {exc}')
+                continue
+        report = gpu.check_gpu(api)
+        if report['backend'] == api:
+            tell(f"{report['device']} · {api.upper()} 可用 · 剩余 {report['availableMiB']} MiB")
+            return
+        tell(f"{api.upper()} · {report['reason']}")
+        # A Vulkan driver can overestimate the same NVIDIA device's free memory.
+        if api == 'cuda' and report['checks'].get(api) == 'memory':
+            break
+    tell('当前没有可用的显卡加速，将使用 CPU 运行本机对话。')
+
+def operate(args):
+    verified()
+    import accelerator as gpu,network,catalog
+    network.ROOT=ROOT/'runtime'
+    child_env=dict(os.environ)
+    base=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')/'AgentOS/host-0.14'
+    base=base.absolute()
+    os.umask(0o077)
+    base.mkdir(exist_ok=True,parents=True)
+    if not base.is_dir() or base.is_symlink() or base.stat().st_uid!=os.getuid() or base.stat().st_mode&0o077:
+        raise ValueError('请使用本人私有的数据目录')
+    os.environ['HOME']=str(base)
+    catalog.STORE=base/'models'
+    catalog.STORE.mkdir(exist_ok=True)
+    import profiles
+    def tell(text):
+        if not args.json:print(text,flush=True)
+    if args.action=='prepare':
+        prepare(gpu,args.backend,tell)
+    choice=profiles.choose(args,gpu)
+    if args.action=='resolve':
+        print(choice.name)
+        return 0
+    if args.action=='gpu-check':
+        report=gpu.check_gpu(args.backend,choice.key)
+        report.update(chatModel=choice.name,hostAvailableMiB=profiles.memory())
+        tell('本次检测 '+choice.title+' · 需要可用显存 '+str(choice.minimum)+' MiB')
+        if args.json:print(json.dumps(report,ensure_ascii=False))
+        else:
+            if args.backend=='cpu':print('仅检测设备，本次仍指定 CPU。')
+            if report['reason']:print(report['reason'])
+            else:print(report['device'],'·',report['backend'].upper(),'可用 · 剩余',report['availableMiB'],'MiB')
+        return 0
+    apis=gpu.candidates()
+    if args.action=='test' and not args.json:print('正在自检本机模型，首次运行可能需要几分钟…',flush=True)
+    if args.action!='test':print('可检测的接口',', '.join(apis) or '仅 CPU','· 已安装',', '.join(x for x in apis if gpu.backend(x)) or 'CPU',flush=True)
+    if args.action=='check':
+        model=args.model if args.model else profiles.cached(choice)
+        print(choice.title, '已找到' if model.is_file() else '待准备','· 数据目录',base)
+        print('QEMU',shutil.which('qemu-system-x86_64') or '未安装')
+        return 0
+    model=profiles.load(args,choice,tell)
+    tell('对话模型 · '+model.profile.title)
+    keys=()
+    if args.speech:
+        import speechhost
+        voice_dir=args.speech_cache.resolve() if args.speech_cache else catalog.STORE
+        keys=speechhost.prepare(args.speech,voice_dir,args.action=='prepare' and not args.speech_cache)
+    if args.action=='prepare':
+        if 'whisper' in keys:
+            import recognition
+            recognition.provision(voice_dir,args.backend,not args.speech_cache)
+        args.selected=model.profile.name
+        print('模型已校验。启动时将检查实际可用的后端。')
+        return 0
+    if args.action=='test':
+        import diagnosis
+        return diagnosis.run(model,args.backend,args.json,args.context)
+    if not (args.personal or args.share):raise ValueError('请选择 --personal 或 --share')
+    if not shutil.which('qemu-system-x86_64'):raise ValueError('请安装 QEMU')
+    run=args.image.absolute()
+    if not run.is_file() or digest(run)!=RUN_SHA:raise ValueError('请指定原版 '+RUN_NAME)
+    if not args.headless and not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):raise ValueError('请在 Linux 图形桌面运行')
+    import tempfile,chat_host
+    print('机主可在登录页授权其他账户使用本机模型' if args.share else '仅与首个账户共享本机模型 · 使用专用通道',flush=True)
+    for key in ('AGENTOS_SHARE','AGENTOS_MODEL','AGENTOS_PORT'):child_env.pop(key,None)
+    child_env['AGENTOS_IMAGE']=str(base/'installed-0.16-H4.43p2.qcow2')
+    private=tempfile.TemporaryDirectory(prefix='agentos-link-',dir='/tmp')
+    state=SimpleNamespace(runtime=private.name,idle_seconds=60*args.idle_minutes,compute_mode=args.backend,
+                          chat_model=model,engines=[k for k in apis if gpu.backend(k)],abort=threading.Event(),chat=None,compute=None)
+    bridge=None
+    speech=None
+    child=None
+    signal.signal(signal.SIGTERM,lambda *_:state.abort.set())
+    signal.signal(signal.SIGHUP,lambda *_:state.abort.set())
+    try:
+        import quickchat
+        if not args.share:
+            plan,reason=gpu.choose(args.backend,model.profile.key)
+            if not quickchat.start(state,model,plan,args.backend,reason):
+                raise ValueError('本机推理启动失败，请检查运行资源或推理组件')
+        last=state.compute
+        if last:status(last)
+        if state.abort.is_set():return 1
+        launch=['bash',str(run)]
+        if args.headless:launch.append('--headless')
+        if args.single_cpu:launch.extend(['-smp','1'])
+        bridge=chat_host.SharedHost(state,model) if args.share else chat_host.Host(state)
+        if keys:
+            speech=speechhost.Bridge(keys,args.backend,voice_dir)
+            print('已连接首个账户的个人语音通道 · Whisper 与朗读自动检查所选计算设备，Qwen3 听写使用 CPU',flush=True)
+        child=bridge.launch(launch,child_env,speech)
+        while child.poll() is None and not state.abort.wait(.35):
+            if last!=state.compute:
+                last=state.compute
+                if last:status(last)
+            if not args.share and state.chat.poll() is not None:
+                print('本机推理服务已停止。请先保存文件并从桌面关机。',flush=True)
+                return child.wait()
+        return child.returncode or 0
+    finally:
+        state.abort.set()
+        if speech:speech.close()
+        if bridge:bridge.close()
+        gpu.stop(state.chat)
+        private.cleanup()
+        if child and child.poll() is None:
+            child.terminate()
+            try:child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description='使用 Linux 宿主机运行 AgentOS 本机模型')
+    parser.add_argument('action',choices=('resolve','check','gpu-check','prepare','test','run'))
+    parser.add_argument('--backend',choices=('auto','cpu','cuda','vulkan'),default='auto')
+    parser.add_argument('--image',type=Path,default=ROOT/RUN_NAME)
+    parser.add_argument('--model',type=Path)
+    parser.add_argument('--chat-model',choices=('auto','0.6b','0.8b','2b','4b','qwen3-4b'),default='auto')
+    parser.add_argument('--emit-model',action='store_true',help=argparse.SUPPRESS)
+    parser.add_argument('--idle-minutes',type=int,choices=(0,1,5,15,30),default=5,help='自动加速对话空闲休眠时间，0 表示保持运行')
+    access=parser.add_mutually_exclusive_group()
+    access.add_argument('--share',action='store_true',help='允许机主在登录页逐个授权其他本机账户使用模型')
+    access.add_argument('--personal',action='store_true',help='允许虚拟机的首个账户通过专用通道调用本机模型')
+    parser.add_argument('--headless',action='store_true')
+    parser.add_argument('--single-cpu',action='store_true',help='虚拟机只使用一颗虚拟 CPU，供软件模拟遇到卡顿时尝试')
+    parser.add_argument('--json',action='store_true',help='以 JSON 输出本机模型自检结果')
+    parser.add_argument('--context',action='store_true',help='额外测试长提示发送至首段文本的耗时')
+    parser.add_argument('--speech',nargs='?',const='whisper:tts',choices=('whisper:tts','all','whisper','qwen','tts'))
+    parser.add_argument('--speech-cache',type=Path)
+    opts=parser.parse_args()
+    if opts.speech_cache and not opts.speech:parser.error('语音缓存需要 --speech')
+    if opts.speech and not (opts.action=='prepare' or (opts.action=='run' and opts.personal)):
+        parser.error('语音仅可用于 prepare 或个人模式')
+    if opts.speech=='all':opts.speech='whisper:tts:qwen'
+    if opts.context and opts.action!='test':parser.error('--context 仅适用于 test')
+    if opts.single_cpu and opts.action!='run':parser.error('--single-cpu 仅适用于 run')
+    if opts.json and opts.action not in ('test','gpu-check'):parser.error('--json 仅适用于 test 或 gpu-check')
+    if opts.emit_model and opts.action!='prepare':parser.error('--emit-model 只适用于准备模型')
+    try:
+        if opts.emit_model:
+            import contextlib
+            with contextlib.redirect_stdout(sys.stderr):
+                code=operate(opts)
+            if code==0:print(opts.selected)
+            sys.exit(code)
+        sys.exit(operate(opts))
+    except (ValueError,OSError) as error:
+        if not opts.json:sys.exit(str(error))
+        print(json.dumps(dict(ok=False,requested=opts.backend,reason=str(error)),ensure_ascii=False))
+        sys.exit(1)
+    except KeyboardInterrupt:sys.exit(130)

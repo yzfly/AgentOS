@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="480" viewBox="0 0 1440 480" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f6fbff" stop-opacity="0"/><stop offset="1" stop-color="#d4e9ff"/></linearGradient>
+  <linearGradient id="foam" x1=".1" y1=".1" x2=".8" y2=".35"><stop stop-color="#b3ddff"/><stop offset=".5" stop-color="#f3fbff"/><stop offset="1" stop-color="#cccfff"/></linearGradient>
+  <linearGradient id="light" x2="1" y2=".15"><stop stop-color="#b1ecfd"/><stop offset=".55" stop-color="#ccdeff"/><stop offset="1" stop-color="#a4caff"/></linearGradient>
+  <linearGradient id="haze" x1=".9" y1="0" x2=".22" y2=".45"><stop stop-color="#e7dbff"/><stop offset="1" stop-color="#effbff"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h1440v480H0z"/>
+ <path fill="url(#foam)" opacity=".58" d="M0 246C403 256 667 617 1440 189V480H0Z"/>
+ <path fill="url(#light)" opacity=".6" d="M0 359C397 515 1030 162 1440 354V480H0Z"/>
+ <path fill="url(#haze)" opacity=".82" d="M0 309C419 540 883 354 1440 282V480H0Z"/>
+ <path fill="url(#light)" opacity=".65" d="M0 363C260 279 920 565 1440 371V480H0Z"/>
+</svg>
