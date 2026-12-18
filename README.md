@@ -3,16 +3,35 @@
   <h1>AgentOS</h1>
   <strong>Agent 原生，以人为本。</strong><br>
   Agent-Native. Human-Centered.
-  <p><a href="#浏览器和网页">浏览器</a> · <a href="#手机上的任务">手机</a> · <a href="#日常桌面">桌面</a> · <a href="#离线试一试">离线试一试</a> · <a href="PREVIEW-1.md">首版进度</a> · <a href="https://github.com/yzfly/agentos-support/issues/new?template=pilot.yml">报名试用</a> · <a href="CONTRIBUTING.md">参与开发</a></p>
+  <h2><a href="https://github.com/yzfly/AgentOS/releases/download/v0.16.0-preview.1/AgentOS-0.16-H4.43p2-x86_64.iso">下载 AgentOS ISO · x86_64 · 1.07 GiB</a></h2>
+  <p><strong><a href="https://github.com/yzfly/AgentOS/releases/download/v0.16.0-preview.1/AgentOS-0.16-H4.43p2-Start.tar.gz">下载启动包 · 73 MiB</a>　·　<a href="https://github.com/yzfly/AgentOS/releases/download/v0.16.0-preview.1/ARTIFACTS.sha256">下载校验文件</a>　·　<a href="INSTALL.md">安装与使用图解</a></strong></p>
+  <p><a href="https://github.com/yzfly/AgentOS/releases/tag/v0.16.0-preview.1">Developer Preview 1</a> · Linux x86_64 主机 · QEMU 虚拟机 · 未签名</p>
 </div>
 
 AgentOS 是一个以对话为桌面的实验性 Linux 系统。告诉它你想做什么，Agent 可以调用工具、写代码、处理文件。你可以随时打开原文、接手编辑，将结果留在自己的工作目录里。
 
+## 第一次启动
+
+在 Linux x86_64 桌面上[安装 QEMU 和依赖](INSTALL.md#准备主机)。下载上方**全部三个文件**，放在同一个新文件夹内。下载后为个人盘至少留出 8 GiB 空间。请使用普通账户和测试资料，仅在虚拟机中试用。
+
+打开这个文件夹，在终端运行以下命令。两个文件均显示 `OK` 后，会自动解压并打开图形启动器。
+
+~~~sh
+sha256sum -c ARTIFACTS.sha256 &&
+tar -xzf AgentOS-0.16-H4.43p2-Start.tar.gz &&
+cd AgentOS-0.16-H4.43p2-Start &&
+./agentos --gui
+~~~
+
+- **先看看桌面**　点「仅试用」→「开始试用」。关机后本次文件会清除。
+- **保存自己的工作**　点「安装到虚拟盘」→「确认安装」→「启动 AgentOS」。设置用户名和密码，点「创建并进入」。以后在解压目录运行 `./agentos` 即可。
+- **试第一个任务**　在对话框输入「比较示例」。看看两份公告的票价差在哪里，写下判断并保存。无需下载模型或配置 API 密钥。
+
+[纯终端安装](INSTALL.md#纯终端安装) · [常见问题](INSTALL.md#常见问题) · [备份与恢复](INSTALL.md#保护和恢复个人盘) · [源码与第三方声明](DISTRIBUTION.md) · [重建记录](docs/rebuild/README.md)
+
 ![首次进入 AgentOS。对话在中间，文件、浏览器、文档、媒体和终端在左侧。](docs/images/first-full-1.png)
 
-**[下载 Developer Preview 1](https://github.com/yzfly/AgentOS/releases/tag/v0.16.0-preview.1)** · [安装步骤](INSTALL.md) · [源码与第三方声明](DISTRIBUTION.md) · [重建记录](docs/rebuild/README.md)
-
-首个公开预览版面向 Linux x86_64 上的 QEMU 虚拟机。请下载 ISO、Start 启动包和 ARTIFACTS.sha256，放在同一目录。此版未签名，建议使用测试资料。想先了解工作流程，可以直接运行下方离线示例。
+<p><a href="#浏览器和网页">浏览器</a> · <a href="#手机上的任务">手机</a> · <a href="#日常桌面">桌面</a> · <a href="#离线试一试">离线试一试</a> · <a href="PREVIEW-1.md">预览版范围</a> · <a href="CONTRIBUTING.md">参与开发</a></p>
 
 ## 一句话开始，一份文件结束
 
