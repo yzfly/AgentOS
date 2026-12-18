@@ -10,7 +10,9 @@ AgentOS 是一个以对话为桌面的实验性 Linux 系统。告诉它你想�
 
 ![首次进入 AgentOS。对话在中间，文件、浏览器、文档、媒体和终端在左侧。](docs/images/first-full-1.png)
 
-**当前开放源码预览 0.16-H4.43p2。** 可以在 Linux 上离线运行下方示例。[新 ISO 与系统盘的两次开机实测](docs/rebuild/README.md)已完成，安装包暂未发布。仓库暂不具备从零重建整张镜像的全部输入。
+**[下载 Developer Preview 1](https://github.com/yzfly/AgentOS/releases/tag/v0.16.0-preview.1)** · [安装步骤](INSTALL.md) · [源码与第三方声明](DISTRIBUTION.md) · [重建记录](docs/rebuild/README.md)
+
+首个公开预览版面向 Linux x86_64 上的 QEMU 虚拟机。请下载 ISO、Start 启动包和 ARTIFACTS.sha256，放在同一目录。此版未签名，建议使用测试资料。想先了解工作流程，可以直接运行下方离线示例。
 
 ## 一句话开始，一份文件结束
 

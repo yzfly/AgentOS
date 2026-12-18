@@ -28,4 +28,29 @@
 
 - [Debian 源码表](debian.tsv)依次为源码包名、版本、成员数、dsc 文件 SHA-256。通过 Debian 签名索引核对密钥环，核验 38 份源码描述文件的签名和成员摘要。范围含构建工具、运行库与输入法数据。
 - [固件清单](firmware.tsv)记录 1,089 个普通文件及其软件包。内容与九个通过签名验证的 Alpine 包相同。已在分发材料中补入 [Realtek 声明](LICENCE.rtlwifi_firmware.txt)。
-- 公开下载前还需提供匹配的源码、构建输入和适用声明，特别是系统基础树、语音推理和静态链接依赖。私有 LightSearch 仅随系统分发指定二进制。
+- [分发说明](../../DISTRIBUTION.md)列出对应的附件和适用声明。私有 LightSearch 仅随系统分发指定二进制。
+
+## 从本次公开预览版构建
+
+以下命令以公开版 ISO 为预编译组件来源，重新建立可编辑目录树。先在 Linux 上准备 Docker 和至少 24 GiB 的可用空间。在本标签源码根目录放入原始 ISO。没有挂载宿主块设备的需要。
+
+~~~bash
+docker build -t agentos-dp1-tools -f installer/Dockerfile .
+out=$(mktemp -d "$PWD/agentos-build.XXXXXX")
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -u "$(id -u):$(id -g)" -w /work \
+  -v "$out:/work" \
+  -v "$PWD/AgentOS-0.16-H4.43p2-x86_64.iso:/release.iso:ro" \
+  -v "$PWD/docs/rebuild:/build:ro" \
+  -v "$PWD/docs/rebuild/uefi.cfg:/uefi.cfg:ro" \
+  -v "$PWD/rootfs:/source/rootfs:ro" \
+  -v "$PWD/installer:/source/installer:ro" \
+  agentos-dp1-tools bash /build/bootstrap.sh
+(cd "$out" && sha256sum -c proof/ISO.sha256)
+~~~
+
+[入口](bootstrap.sh)先核对本版原始 ISO，读取目录、链接与权限。[文件核对](bootstrap.py)按顺序计算 23,587 个普通文件的摘要，并核对清单整体摘要。然后用仓库 rootfs 下的同名源文件覆盖相应内容，重建安装器、文件系统和光盘。结果是新目录里的 rebuilt.iso。修改过的镜像请另行命名，在隔离虚拟机验证。原始启动器严格绑定官方预览版的 SHA-256，不能与自制 ISO 混用。
+
+本标签的原始源码覆盖 111 个同名文件。与 ISO 比较时，services.py 有一处注释省去了测试设备代号，运行逻辑相同。若自行修改源码，日志中的 MODIFIED 会列出其他内容差异。
+
+该流程已在断网构建容器里实测，输入为发布页 ISO、安装器与公开源码。生成的验证件 SHA-256 为 `7545bec35f5da53fa2eb06250c4035abe6fd40b70e606c72f865b5b0536b4032`。在 QEMU BIOS 下冷启动，55.17 秒到达安装器，空白测试盘无写入。此摘要仅用于追踪一次重建，下载时请以 ARTIFACTS.sha256 为准。

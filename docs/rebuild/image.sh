@@ -2,7 +2,7 @@ set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8
 mkdir -p payload proof
-cp -r /newboot disc
+cp -r "${BOOT_INPUT:-/newboot}" disc
 truncate -s 6143M root.ext4
 mke2fs -q -F -t ext4 -b 4096 -I 256 -L AgentOS -E root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 -d tree root.ext4
 python3 -IBu /build/fs.py

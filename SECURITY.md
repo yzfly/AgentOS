@@ -6,4 +6,4 @@
 
 试用期间如发现风险，请停止在受影响的环境中输入真实资料。若私报通道暂时不可用，请不要在公开问题中写出漏洞细节。
 
-首版仍在验证。目前没有已经公开发布的稳定版本。安全更新与影响范围将通过本仓库的 [安全公告](https://github.com/yzfly/agentos-support/security/advisories) 和 [发布记录](https://github.com/yzfly/agentos-support/releases) 说明。
+目前仅有未签名开发预览版。安全更新与影响范围将通过本仓库的 [安全公告](https://github.com/yzfly/agentos-support/security/advisories) 和 [发布记录](https://github.com/yzfly/AgentOS/releases) 说明。
